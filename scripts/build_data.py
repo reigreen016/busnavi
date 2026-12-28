@@ -3,6 +3,7 @@ import argparse, csv, io, json, zipfile
 from pathlib import Path
 from collections import defaultdict
 
+MAX_STOPS = 4
 VENUES = [dict(id='kami',stops=['紙屋町']),dict(id='hachi',stops=['八丁堀'])]
 
 def seconds(t):
@@ -19,18 +20,18 @@ def build(source):
    stops={r['stop_id']:r for r in read('stops.txt')}; routes={r['route_id']:r for r in read('routes.txt')}
    times=defaultdict(list)
    for r in read('stop_times.txt'):
-    if stops[r['stop_id']]['stop_name'] in targets|{'広島駅'}: times[r['trip_id']].append(r)
+    times[r['trip_id']].append(r)
    out['feeds'].append(dict(file=path.name,info=read('feed_info.txt'),calendar=read('calendar.txt'),exceptions=read('calendar_dates.txt'),agencies=list(agencies.values()),translations={lang:{r['trans_id']:r['translation'] for r in read('translations.txt') if r.get('lang')==lang and r.get('translation')} for lang in ['en','ko','zh-cn','zh-tw']}))
    count=0
    for t in read('trips.txt'):
     tt=sorted(times[t['trip_id']],key=lambda r:int(r['stop_sequence']))
-    for origin in tt:
+    for origin_index, origin in enumerate(tt):
      stop=stops[origin['stop_id']]
      if stop['stop_name'] not in {'広島駅'} or origin.get('pickup_type')=='1': continue
      dests={}; evidence={}
-     for arrival in tt:
+     for arrival in tt[origin_index+1:origin_index+1+MAX_STOPS]:
       name=stops[arrival['stop_id']]['stop_name']
-      if name in targets and int(arrival['stop_sequence'])>int(origin['stop_sequence']) and arrival.get('drop_off_type')!='1' and arrival['arrival_time']:
+      if name in targets and arrival.get('drop_off_type')!='1' and arrival['arrival_time']:
        if name not in dests:
         dests[name]=seconds(arrival['arrival_time']); evidence[name]=dict(stopId=arrival['stop_id'],sequence=int(arrival['stop_sequence']),dropOff=arrival.get('drop_off_type',''))
      if not dests or not origin['departure_time']: continue

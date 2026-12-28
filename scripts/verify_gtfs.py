@@ -28,6 +28,8 @@ for i,feed in enumerate(data['feeds']):
    for name,ev in t['evidence'].items():
     dest=times[t['id']][ev['sequence']]
     assert ev['sequence']>t['originSequence']
+    stop_count = sum(t['originSequence'] < sequence <= ev['sequence'] for sequence in times[t['id']])
+    assert stop_count < 5
     assert stops[dest['stop_id']]['stop_name']==name
     assert name in ['紙屋町','八丁堀'] and dest.get('drop_off_type')!='1'
     assert t['destinations'][name]==sum(int(v)*u for v,u in zip(dest['arrival_time'].split(':'),[3600,60,1]))
