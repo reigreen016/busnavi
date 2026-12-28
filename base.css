@@ -254,7 +254,7 @@
 
     .clock-time {
       font-size: clamp(2.4rem, 5vw, 3.6rem);
-      font-weight: 400;
+      font-weight: 700;
       letter-spacing: 0.04em;
       color: #1a1f2e;
       line-height: 1;
@@ -358,7 +358,7 @@
 
     .next-time {
       font-size: clamp(1.6rem, 4vw, 2.8rem);
-      font-weight: 400;
+      font-weight: 700;
     }
 
     .next-platforms {
@@ -470,7 +470,7 @@
 
     .trip-time {
       font-size: 1.4rem;
-      font-weight: 400;
+      font-weight: 600;
     }
 
     .trip-platform {
