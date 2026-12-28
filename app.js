@@ -1,5 +1,5 @@
 import {strings,translate,arrivalTime} from './i18n.js?v=17';
-import {selectTrips} from './schedule.js?v=17';
+import {selectTrips,feedsForDay} from './schedule.js?v=18';
 import {upcomingGuidance} from './guidance.js?v=15';
 import {fitPlatformStrips} from './platforms.js?v=15';
 import {time,departureMarkup,destinationLabel} from './presentation.js?v=17';
@@ -15,7 +15,7 @@ const translated=(value,feed)=>feed?translate(feed,lang,value):translate(data.fe
 function render(){
  if(!data)return;const text=strings[lang];document.documentElement.lang=lang;$('#language').value=lang;document.querySelectorAll('[data-i18n]').forEach(el=>el.textContent=text[el.dataset.i18n]);
  stops.forEach((stop,i)=>{$(i?'#legend-hachi':'#legend-kami').textContent=(lang==='ja'?(i?'八 ':'紙 '):(i?'H ':'K '))+translated(stop);});
- $('#sources').innerHTML=data.feeds.map(f=>`<p>${f.agencies.map(a=>escape(translated(a,f))).join(' / ')}：${escape(f.info[0].feed_start_date)} ～ ${escape(f.info[0].feed_end_date)}</p>`).join('');
+ $('#sources').innerHTML=[...feedsForDay(data.feeds,now()[0]).values()].map(i=>data.feeds[i]).map(f=>`<p>${f.agencies.map(a=>escape(translated(a,f))).join(' / ')}：${escape(f.info[0].feed_start_date)} ～ ${escape(f.info[0].feed_end_date)}</p>`).join('');
  const current=now();if(live){$('#date-input').value=current[0];$('#time-input').value=current[1].slice(0,5);}
  const date=$('#date-input').value,hm=$('#time-input').value,seconds=hm.split(':').reduce((a,b)=>a*60+Number(b),0)*60+(live?Number(current[1].slice(-2)):0);
  $('#clock-time').textContent=hm;$('#clock-mode').textContent=live?text.live:text.fixed;
@@ -33,11 +33,11 @@ function render(){
  const healthy=live?(snapshot?.feeds||[]).filter(f=>f.ok&&fresh(f.timestamp,Date.now()/1000)):[];
  $('#realtime-status').textContent=!live?text.rtHistorical:healthy.length?text.rtActive+(healthy.length<4?' · '+text.rtPartial:''):text.rtUnavailable;
  $('#realtime-updates').innerHTML=(snapshot?.feeds||[]).map(f=>`<p>${escape(translated(f.name))} · ${f.ok&&f.timestamp?escape(new Intl.DateTimeFormat(lang,{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(new Date(f.timestamp*1000))):'—'} · ${f.ok&&fresh(f.timestamp,Date.now()/1000)?text.rtUpdated:text.rtStale}</p>`).join('');
- const key=date.replaceAll('-',''),outside=data.feeds.some(f=>key<f.info[0].feed_start_date||key>f.info[0].feed_end_date);
+ const outside=feedsForDay(data.feeds,date).size<new Set(data.feeds.map(f=>f.file)).size;
  $('#error').hidden=!outside&&trips.length>0;$('#error').textContent=outside?text.outside:!trips.length?text.empty:'';
 }
 $('#settings').onsubmit=e=>{e.preventDefault();live=false;poller?.setEnabled(false);render();};$('#now-time').onclick=()=>{live=true;poller?.setEnabled(!document.hidden);render();};
-try{const r=await fetch('data/timetable.json',{cache:'no-store'});if(!r.ok)throw Error(r.status);data=await r.json();$('#sources').innerHTML=data.feeds.map(f=>`<p>${f.agencies.map(escape).join(' / ')}：${escape(f.info[0].feed_start_date)} ～ ${escape(f.info[0].feed_end_date)}</p>`).join('');render();poller=createRealtimePoller({endpoint:REALTIME_ENDPOINT,onUpdate:value=>{snapshot=value;render();}});poller.setEnabled(!document.hidden);setInterval(()=>{if(live&&!document.hidden)render();},15000);}catch(e){$('#error').hidden=false;$('#error').textContent=strings[lang].error;console.error(e);}
+try{const r=await fetch('data/timetable.json',{cache:'no-store'});if(!r.ok)throw Error(r.status);data=await r.json();render();poller=createRealtimePoller({endpoint:REALTIME_ENDPOINT,onUpdate:value=>{snapshot=value;render();}});poller.setEnabled(!document.hidden);setInterval(()=>{if(live&&!document.hidden)render();},15000);}catch(e){$('#error').hidden=false;$('#error').textContent=strings[lang].error;console.error(e);}
 
 $('#language').onchange=()=>{lang=$('#language').value;localStorage.setItem('busnavi-language',lang);render();};
 setInterval(()=>{const phase=document.body.classList.toggle('phase-hachi');$('.map-wrapper').classList.toggle('phase-hachi',phase);},2000);
