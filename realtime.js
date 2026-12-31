@@ -1,11 +1,11 @@
-import {REPLACEMENT, stopUpdate} from './service-updates.mjs';
+import {REPLACEMENT, stopUpdate} from './service-updates.mjs?v=2';
 // Prefer fresh destination arrivals; otherwise carry forward the station arrival delay.
 export const REFRESH_MS = 30000;
 export const FRESH_SECONDS = 90;
 export function fresh(timestamp, nowSeconds) {
   return Number.isFinite(timestamp) && nowSeconds - timestamp <= FRESH_SECONDS && timestamp <= nowSeconds + 30;
 }
-export function applyRealtime(trip, data, snapshot, date, nowSeconds) {
+export function applyRealtime(trip, data, snapshot, date, nowSeconds, onUnavailable = () => {}) {
   const file = data.feeds[trip.feed].file;
   const id = file.replace('current_data-', '').replace('.zip', '');
   const feed = snapshot?.feeds?.find(f => f.id === id);
@@ -15,14 +15,23 @@ export function applyRealtime(trip, data, snapshot, date, nowSeconds) {
   if (candidates.length !== 1) return trip;
   const update = candidates[0];
   if (update.timestamp != null && !fresh(update.timestamp, nowSeconds)) return trip;
-  if ([3, 7, REPLACEMENT].includes(update.relationship)) return null;
+  if ([3, 7, REPLACEMENT].includes(update.relationship)) {
+    onUnavailable(update.relationship === REPLACEMENT ? 'replacementUnknown' : 'canceled');
+    return null;
+  }
   if (update.relationship !== 0) return trip;
 
   const match = (stopId, sequence) => stopUpdate(update, stopId, sequence);
   const origin = match(trip.stopId, trip.originSequence);
-  if (origin?.relationship === 1 || (origin?.pickup ?? 0) !== 0) return null;
+  if (origin?.relationship === 1 || (origin?.pickup ?? 0) !== 0) {
+    onUnavailable('boardingSkipped');
+    return null;
+  }
   const assigned = data.feeds[trip.feed].serviceStops?.[origin?.assignedStopId];
-  if (origin?.assignedStopId && (assigned?.[0] !== '広島駅' || !assigned[1])) return null;
+  if (origin?.assignedStopId && (assigned?.[0] !== '広島駅' || !assigned[1])) {
+    onUnavailable('platformUnknown');
+    return null;
+  }
   const boarding = assigned ? {platform: assigned[1], stopId: origin.assignedStopId} : {};
   const evidence = {...trip.evidence};
   const midnight = new Date(date + 'T00:00:00+09:00').getTime() / 1000;
@@ -51,7 +60,7 @@ export function applyRealtime(trip, data, snapshot, date, nowSeconds) {
     arrivalPredictions[name] = arrival != null || stationDelay != null;
     arrivalSources[name] = arrival != null ? 'realtime' : stationDelay != null ? 'station-delay' : 'scheduled';
   }
-  return { ...trip, ...boarding, evidence, destinations, arrivalPredictions, arrivalSources, departure: departure ?? trip.departure,
+  return { ...trip, ...boarding, headsign: origin?.headsign || update.headsign || trip.headsign, evidence, destinations, arrivalPredictions, arrivalSources, departure: departure ?? trip.departure,
     scheduledDeparture: trip.departure, predictedDeparture: departure != null };
 }
 

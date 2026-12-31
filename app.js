@@ -1,14 +1,14 @@
-import {extraLabel, renderNotices} from './service-updates.mjs';
-import {legacyService} from './legacy-service.mjs';
+import {extraLabel, renderNotices, REPLACEMENT} from './service-updates.mjs?v=2';
+import {legacyService} from './legacy-service.mjs?v=2';
 import {strings,translate,arrivalTime} from './i18n.js?v=17';
 import {selectTrips,feedsForDay} from './schedule.js?v=19';
 import {upcomingGuidance} from './guidance.js?v=15';
 import {fitPlatformStrips} from './platforms.js?v=15';
-import {time,departureMarkup,destinationLabel} from './presentation.js?v=18';
-import {applyRealtime,createRealtimePoller,fresh} from './realtime.js?v=18';
+import {arrivalsMarkup, departureMarkup, destinationLabel, escapeText as escape, platformMarkup, serviceLabel} from './presentation.js?v=19';
+import {applyRealtime,createRealtimePoller,fresh} from './realtime.js?v=19';
 const REALTIME_ENDPOINT='https://busnavi-realtime.rnp9cf8k76.workers.dev/api/realtime';
 let snapshot=null,poller;
-const $=s=>document.querySelector(s),escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=s=>document.querySelector(s);
 const stops=['紙屋町','八丁堀'];
 const boxes={1:[67.38,40.03,3.67,2.83],2:[67.38,35.66,3.67,2.83],3:[67.38,31.29,3.67,2.78],4:[67.38,26.97,3.67,2.78],5:[67.38,22.69,3.67,2.87],6:[46.38,35.87,3.56,2.83],7:[46.38,31.72,3.62,2.74],8:[46.38,27.31,3.62,2.91],9:[46.38,23.07,3.62,2.87],16:[37.72,92.29,4.44,3.38],17:[24.89,64.51,4.22,3.25],20:[25.66,28.77,4.5,3.34],21:[37.94,6.59,4.61,3.42],23:[25,4.45,4.44,3.25]};
 function now(){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(new Date()).split(' ');}
@@ -24,8 +24,8 @@ function render(){
  $('#service-label').textContent=date+' · '+new Intl.DateTimeFormat(lang,{weekday:'long',timeZone:'Asia/Tokyo'}).format(new Date(date+'T12:00:00+09:00'))+' · '+text.scheduled;
  const nowSeconds=Date.now()/1000;
  const service=legacyService(data,{stops},date,live?snapshot:null,seconds,nowSeconds,new Set(stops));
- const trips=selectTrips(data,{stops},date,seconds,t=>service.apply(t,trip=>applyRealtime(trip,data,snapshot,date,nowSeconds)),service.additions),guidance=upcomingGuidance(trips,stops),platforms=new Map(),overview=[];
- renderNotices($('#service-alerts'),service.notices,service.removed,lang);
+ const trips=selectTrips(data,{stops},date,seconds,t=>service.apply(t,(trip,report)=>applyRealtime(trip,data,snapshot,date,nowSeconds,report)),service.additions),guidance=upcomingGuidance(trips,stops),platforms=new Map(),overview=[];
+ renderNotices($('#service-alerts'),service.notices,lang);
  guidance.groups.forEach(({stop,available,platforms:pp},i)=>{
  overview.push(`<div class="platform-row platform-row--${i?'hachi':'kami'}"><h3>${escape(translated(stop))}</h3><div class="platform-strip" tabindex="0" aria-label="${escape(translated(stop)+' '+text.platform)}">${pp.length?pp.map(p=>`<span class="overview-number${p.length>1?' overview-number--double':''}"><span class="number-glyph">${escape(p)}</span></span>`).join(''):`<span class="platform-empty">${available?text.unknown:text.empty}</span>`}</div></div>`);
  pp.forEach(p=>{if(!platforms.has(p))platforms.set(p,new Set());platforms.get(p).add(i);});
@@ -34,7 +34,18 @@ function render(){
  $('#map-labels').innerHTML=Object.entries(boxes).map(([p,b])=>{const tags=platforms.get(p)||new Set();return `<div data-platform="${p}" class="stop-highlight ${tags.has(0)?'serves-kami':''} ${tags.has(1)?'serves-hachi':''}" style="left:${b[0]}%;top:${b[1]}%;width:${b[2]}%;height:${b[3]}%"><span class="stop-number">${escape(p)}</span><div class="stop-tags">${[...tags].sort().map(i=>`<span class="stop-tag ${i?'tag-hachi':'tag-kami'}">${lang==='ja'?(i?'八':'紙'):(i?'H':'K')}</span>`).join('')}</div></div>`;}).join('');
 
  const glowOffset=Date.now()%3000;
- $('#trip-list').innerHTML=trips.slice(0,20).map(t=>`<li class="trip${guidance.selected.has(t)?' trip--soon':''}" style="--glow-offset:-${glowOffset}ms"><div class="trip-time">${departureMarkup(t,lang)}</div><div class="trip-platform">${escape(t.platform||'—')}</div><div class="trip-body"><div class="trip-route">${t.extra?`<small class="service-label">${escape(extraLabel(t.extra,lang))}</small> `:''}${escape(translated(t.route,data.feeds[t.feed]))} <span class="trip-headsign-inline">${escape(destinationLabel(translated(t.headsign,data.feeds[t.feed]),lang))}</span></div><div class="trip-meta">${stops.filter(s=>s in t.destinations).map((s)=>`<span class="chip chip-${s==='紙屋町'?'kami':'hachi'}" data-arrival-type="${t.arrivalSources?.[s]||'scheduled'}">${escape(translated(s,data.feeds[t.feed]))} ${escape(arrivalTime(time(t.destinations[s]),lang))}</span>`).join('')}</div><small class="trip-agency">${escape(translated(t.agency,data.feeds[t.feed]))}</small></div></li>`).join('');
+ const rows=[...trips.filter((trip,i)=>i<20||trip.change),...service.changes].sort((a,b)=>a.departure-b.departure);
+ $('#trip-list').innerHTML=rows.map(t=>{
+  const feed=data.feeds[t.feed];
+  const route=escape(translated(t.route,feed));
+  const headsign=escape(destinationLabel(translated(t.headsign,feed),lang));
+  const oldRoute=t.change?.oldRoute;
+  const oldHeadsign=t.change?.oldHeadsign;
+  const shownRoute=oldRoute&&oldRoute!==t.route?`<s class="service-previous">${escape(translated(oldRoute,feed))}</s> <span class="service-change-text">${route}</span>`:route;
+  const shownHeadsign=oldHeadsign&&oldHeadsign!==t.headsign?`<s class="service-previous">${escape(destinationLabel(translated(oldHeadsign,feed),lang))}</s> <span class="service-change-text">${headsign||escape(serviceLabel('headsignUnknown',lang))}</span>`:headsign;
+  return `<li class="trip${guidance.selected.has(t)?' trip--soon':''}${t.unavailable?' trip--unavailable':''}" style="--glow-offset:-${glowOffset}ms"><div class="trip-time">${departureMarkup(t,lang)}</div><div class="trip-platform">${platformMarkup(t)}</div><div class="trip-body"><div class="trip-route">${t.extra?`<small class="service-label${t.extra===REPLACEMENT?' service-change-text':''}">${escape(extraLabel(t.extra,lang))}</small> `:''}${shownRoute} <span class="trip-headsign-inline">${shownHeadsign}</span></div><div class="trip-meta">${arrivalsMarkup(t,stops,lang,stop=>translated(stop,feed))}</div><small class="trip-agency">${escape(translated(t.agency,feed))}</small></div></li>`;
+ }).join('');
+
  const operators=new Set(data.feeds.map(f=>f.file.replace('current_data-','').replace('.zip','')));
  const feeds=(snapshot?.feeds||[]).filter(f=>operators.has(f.id));
  const healthy=live?feeds.filter(f=>f.ok&&fresh(f.timestamp,nowSeconds)):[];

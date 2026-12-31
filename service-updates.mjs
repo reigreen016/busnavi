@@ -82,28 +82,23 @@ const alertText = (values, lang) => {
     values.find(value => !value.lang) || values[0])?.text || '';
 };
 const labels = {
-  ja: ['運休・運行変更を反映', '運行情報', '詳細', '臨時', '代替'],
-  en: ['Cancellations and service changes applied', 'Service notices', 'Details', 'Extra', 'Replacement'],
-  ko: ['운휴·무정차 반영', '운행 정보', '상세', '임시', '대체'],
-  'zh-cn': ['已反映停运及跳站', '运营信息', '详情', '临时', '替代'],
-  'zh-tw': ['已反映停駛及跳站', '營運資訊', '詳情', '臨時', '替代'],
+  ja: ['運行情報', '詳細', '臨時', '代替'],
+  en: ['Service notices', 'Details', 'Extra', 'Replacement'],
+  ko: ['운행 정보', '상세', '임시', '대체'],
+  'zh-cn': ['运营信息', '详情', '临时', '替代'],
+  'zh-tw': ['營運資訊', '詳情', '臨時', '替代'],
 };
 
 export function extraLabel(relationship, lang) {
-  return (labels[lang] || labels.ja)[relationship === REPLACEMENT ? 4 : 3];
+  return (labels[lang] || labels.ja)[relationship === REPLACEMENT ? 3 : 2];
 }
 
-export function renderNotices(container, notices, removed, lang = 'ja') {
-  const [cancel, info, details] = labels[lang] || labels.ja;
-  const signature = JSON.stringify([lang, [...removed], notices]);
+export function renderNotices(container, notices, lang = 'ja') {
+  const [info, details] = labels[lang] || labels.ja;
+  const signature = JSON.stringify([lang, notices]);
   if (container.dataset.notices === signature) return;
   container.dataset.notices = signature;
   container.replaceChildren();
-  if (removed.size) {
-    const element = document.createElement('p');
-    element.textContent = cancel + ' · ' + [...removed].slice(0, 5).join(' / ');
-    container.append(element);
-  }
   const seen = new Set();
   for (const {name, alert} of notices) {
     const description = alertText(alert.description, lang);

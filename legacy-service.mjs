@@ -1,12 +1,12 @@
-import {alertsFor, extraUpdates, midnight, noService, REPLACEMENT, updatesFor, usableStop} from './service-updates.mjs';
+import {alertsFor, extraUpdates, midnight, noService, REPLACEMENT, updatesFor, usableStop} from './service-updates.mjs?v=2';
 import {feedsForDay} from './schedule.js';
 
 const operatorId = feed => feed.file?.replace('current_data-', '').replace('.zip', '');
 
 export function legacyService(data, venue, date, snapshot, seconds, now, limitedStops) {
-  const additions = [], notices = [], removed = new Set();
+  const additions = [], notices = [], changes = [];
   const live = new Map();
-  if (!snapshot) return {additions, notices, removed, apply: trip => trip};
+  if (!snapshot) return {additions, notices, changes, apply: trip => trip};
   const baseTime = midnight(date);
   const prior = new Date((baseTime - 86400 + 9 * 3600) * 1000).toISOString().slice(0, 10);
   for (const day of [prior, date]) {
@@ -61,37 +61,52 @@ export function legacyService(data, venue, date, snapshot, seconds, now, limited
       }
     }
   }
+  const unique = new Map(additions.map(trip => [JSON.stringify([trip.feed, trip.id, trip.departure, trip.stopId]), trip]));
+  const confirmed = [...unique.values()];
   function apply(trip, transform) {
     const wanted = venue.stops.filter(stop => Object.hasOwn(trip.destinations, stop));
     if (trip.departure >= 86400 || !wanted.length) return trip;
-    const feed = data.feeds[trip.feed];
-    const realtime = snapshot.feeds.find(source => source.id === operatorId(feed));
-    const updated = transform(trip);
-    const relevant = trip.departure >= seconds;
-    const time = new Date((baseTime + trip.departure + 9 * 3600) * 1000).toISOString().slice(11, 16);
-    const notice = () => { if (relevant) removed.add([time, trip.route].filter(Boolean).join(' ')); };
-    if (!updated) {
-      const match = updatesFor(realtime, trip.serviceDate, now, date).find(update => update.tripId === trip.id);
-      if (match?.relationship !== REPLACEMENT || !additions.some(extra =>
-          extra.feed === trip.feed && extra.serviceDate === trip.serviceDate && extra.id === trip.id)) notice();
+    let unavailable;
+    const updated = transform(trip, reason => { unavailable = reason; });
+    const retain = (reason, detail = {}) => {
+      if (trip.departure >= seconds) changes.push({...trip, unavailable: reason, change: detail});
       return null;
+    };
+    if (!updated) {
+      if (unavailable === 'replacementUnknown') {
+        const replacements = confirmed.filter(extra => extra.extra === REPLACEMENT &&
+          extra.feed === trip.feed && extra.serviceDate === trip.serviceDate && extra.id === trip.id);
+        const sameOrigin = replacements.find(extra => extra.originSequence === trip.originSequence);
+        const singleOrigin = data.trips.filter(original => original.feed === trip.feed && original.id === trip.id).length === 1;
+        const replacement = sameOrigin || (singleOrigin && replacements.length === 1 ? replacements[0] : null);
+        if (replacement && !replacement.change) {
+          replacement.change = {
+            oldDeparture: trip.departure, oldPlatform: trip.platform,
+            oldHeadsign: trip.headsign, oldRoute: trip.route, oldDestinations: trip.destinations,
+          };
+          return null;
+        }
+      }
+      return unavailable ? retain(unavailable) : null;
     }
     const alerts = live.get(trip.feed + '/' + trip.serviceDate) || [];
     const identity = {...trip, tripId: trip.id};
     if (noService(alerts, identity, updated.stopId, baseTime + updated.departure)) {
-      notice();
-      return null;
+      return retain('canceled');
     }
     const destinations = {...updated.destinations};
-    for (const stop of wanted) {
-      if (destinations[stop] == null ||
-          noService(alerts, identity, updated.evidence[stop]?.stopId, baseTime + destinations[stop])) {
-        delete destinations[stop];
-        notice();
-      }
-    }
-    return {...updated, destinations};
+    const skipped = wanted.filter(stop => destinations[stop] == null ||
+      noService(alerts, identity, updated.evidence[stop]?.stopId, baseTime + destinations[stop]));
+    for (const stop of skipped) delete destinations[stop];
+    const change = {
+      ...(updated.platform !== trip.platform && {oldPlatform: trip.platform}),
+      ...(updated.headsign !== trip.headsign && {oldHeadsign: trip.headsign}),
+      ...(skipped.length && {
+        oldDestinations: Object.fromEntries(skipped.map(stop => [stop, trip.destinations[stop]])),
+      }),
+    };
+    if (!Object.keys(destinations).length) return retain('destinationsSkipped', change);
+    return Object.keys(change).length ? {...updated, destinations, change} : {...updated, destinations};
   }
-  const unique = new Map(additions.map(trip => [JSON.stringify([trip.feed, trip.id, trip.departure, trip.stopId]), trip]));
-  return {additions: [...unique.values()], notices, removed, apply};
+  return {additions: confirmed, notices, changes, apply};
 }

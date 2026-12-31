@@ -29,7 +29,8 @@ test('30-second polling pauses while hidden, resumes immediately and ignores a l
  const timer=[...timers.values()][0];timers.clear();clock=30000;timer.fn();await flush();assert.equal(calls,2);poller.setEnabled(false);assert.equal(timers.size,0);poller.setEnabled(true);await flush();assert.equal(calls,3);poller.setEnabled(false);
  let resolve;const late=createRealtimePoller({endpoint:'x',fetcher:()=>new Promise(r=>resolve=r),onUpdate:()=>assert.fail('hidden request must not update'),schedule:()=>1,cancel:()=>{}});late.setEnabled(true);late.setEnabled(false);resolve(new Response(JSON.stringify({version:2,feeds:[]})));await flush();
 });
-import {departureMarkup} from '../presentation.js';
+import {arrivalsMarkup, departureMarkup, platformMarkup} from '../presentation.js';
+import {upcomingGuidance} from '../guidance.js';
 test('delayed departures are reordered before upcoming platform selection',()=>{
  const earlier={...data.trips[0],id:'other',departure:36060,platform:'9'};
  const fixture={...data,trips:[{...data.trips[0],platform:'1'},earlier]};
@@ -78,14 +79,19 @@ function serviceSearch(updates, fields = {}) {
  const value = {version: 2, feeds: [feed]};
  const service = legacyService(sourceFixture, target, date, value, 36000, now, new Set(target.stops));
  const trips = selectTrips(sourceFixture, target, date, 36000,
-  trip => service.apply(trip, original => applyRealtime(original, sourceFixture, value, date, now)), service.additions);
+  trip => service.apply(trip, (original, report) => applyRealtime(original, sourceFixture, value, date, now, report)), service.additions);
  return {trips, service};
 }
 
-test('an explicit canceled trip is removed and receives a notice', () => {
+test('a canceled departure remains identified in the list without contributing to boarding guidance', () => {
  const {trips, service} = serviceSearch([{...update, relationship: 3}]);
  assert.equal(trips.length, 0);
- assert.deepEqual([...service.removed], ['10:01 26']);
+ const [row] = service.changes;
+ assert.equal(row.route, '26');
+ assert.equal(row.platform, '3');
+ assert.match(departureMarkup(row, 'ja'), /運休<\/span><s[^>]*>10:01<\/s>/);
+ assert.match(platformMarkup(row), /^<s[^>]*>3<\/s>$/);
+ assert.deepEqual(upcomingGuidance(trips, target.stops).groups.map(group => group.platforms), [[], []]);
  assert.equal(serviceSearch([{...update, relationship: 3}], {timestamp: now - 91}).trips.length, 1);
 });
 
@@ -94,20 +100,46 @@ test('trip, route and stop scope controls an alert that suspends service', () =>
  const {trips, service} = serviceSearch([], {alertOk: true, alerts: [alert]});
  assert.equal(service.notices.length, 1);
  assert.deepEqual(Object.keys(trips[0].destinations), ['八丁堀']);
+ assert.match(arrivalsMarkup(trips[0], target.stops, 'ja', stop => stop), /紙屋町 .*<s[^>]*>10:09着<\/s> .*停車取りやめ/);
+ assert.deepEqual(upcomingGuidance(trips, target.stops).groups.map(group => group.platforms), [[], ['3']]);
  const wrongTime = {...alert, impacts: [{start: now + 800}]};
  assert.equal(Object.keys(serviceSearch([], {alertOk: true, alerts: [wrongTime]}).trips[0].destinations).length, 2);
 });
 
 test('new and replacement trips need usable stop times and honor the four-stop limit', () => {
  const stop = (stopId, sequence, at) => ({stopId, sequence, relationship: 0, arrival: {time: midnight + at}, departure: {time: midnight + at}});
- const stops = [stop('station', 10, 36100), stop('kami', 30, 36400)];
+ const stops = [stop('station', 10, 36120), stop('kami', 30, 36400)];
  const extra = {...update, routeId: 'route', tripId: 'extra', relationship: 8, stops};
  assert.deepEqual(serviceSearch([extra]).trips.map(trip => trip.id), ['t', 'extra']);
  const replacement = {...extra, tripId: 't', relationship: 5};
- assert.deepEqual(serviceSearch([replacement]).trips.map(trip => [trip.id, trip.extra]), [['t', 5]]);
+ const replaced = serviceSearch([replacement]);
+ assert.deepEqual(replaced.trips.map(trip => [trip.id, trip.extra]), [['t', 5]]);
+ assert.equal(replaced.trips[0].change.oldDeparture, 36060);
+ assert.equal(replaced.service.changes.length, 0);
+ assert.match(departureMarkup(replaced.trips[0], 'ja'), /10:02<\/span>.*<s[^>]*>10:01<\/s>/);
  const long = [stops[0], ...[11, 12, 13, 14].map(i => stop('intermediate', i, 36200)), stops[1]];
  assert.deepEqual(serviceSearch([{...extra, stops: long}]).trips.map(trip => trip.id), ['t']);
  assert.deepEqual(serviceSearch([{...extra, stops: [stops[0], {...stops[1], dropOff: 1}]}]).trips.map(trip => trip.id), ['t']);
  const shifted = {...update, stops: [{assignedStopId: 'moved', sequence: 2, relationship: 2}]};
- assert.equal(serviceSearch([shifted]).trips[0].platform, '21');
+ const [moved] = serviceSearch([shifted]).trips;
+ assert.equal(moved.platform, '21');
+ assert.match(platformMarkup(moved), /<s[^>]*>3<\/s><span[^>]*>21<\/span>/);
+ assert.match(departureMarkup(moved, 'ja'), /のりば変更/);
+ const incomplete = serviceSearch([{...replacement, stops: []}]);
+ assert.equal(incomplete.trips.length, 0);
+ assert.equal(incomplete.service.changes[0].unavailable, 'replacementUnknown');
+});
+
+test('skipping the origin or both destinations keeps a distinct unavailable row', () => {
+ const atOrigin = {...update, stops: [{...update.stops[0], relationship: 1}]};
+ const origin = serviceSearch([atOrigin]);
+ assert.equal(origin.trips.length, 0);
+ assert.equal(origin.service.changes[0].unavailable, 'boardingSkipped');
+ const atDestinations = {...update, stops: [
+  {...update.stops[1], relationship: 1}, {stopId: 'hachi', sequence: 5, relationship: 1},
+ ]};
+ const destinations = serviceSearch([atDestinations]);
+ assert.equal(destinations.trips.length, 0);
+ assert.equal(destinations.service.changes[0].unavailable, 'destinationsSkipped');
+ assert.match(arrivalsMarkup(destinations.service.changes[0], target.stops, 'ja', stop => stop), /八丁堀 .*停車取りやめ/);
 });
