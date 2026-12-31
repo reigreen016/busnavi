@@ -88,7 +88,7 @@ button,input{font-family:inherit}button:focus-visible{outline:3px solid #285cd0;
 .trip--soon{animation:departureYellowPulse 3s ease-in-out infinite;animation-delay:var(--glow-offset,0ms);transition:none}
 .platform-row h3{font-size:18px;flex-basis:112px;line-height:1.35}
 .platform-strip{display:grid;grid-template-columns:repeat(var(--platform-count,1),minmax(0,1fr));gap:var(--platform-gap,8px);flex:1;width:100%;max-width:var(--platform-max-width,100%);overflow:visible;padding:2px 0 4px}
-.platform-strip .overview-number{min-width:0;padding:0;font-size:var(--number-size,56px);width:100%}
+.platform-strip .overview-number{grid-template-columns:minmax(0,1fr);min-width:0;padding:0;font-size:var(--number-size,56px);width:100%}
 .departure-subline{display:flex;align-items:baseline;gap:4px;min-height:16px;line-height:16px;white-space:nowrap;font-size:10px;font-weight:400}
 .departure-subline .scheduled-time,.departure-subline .delay-minutes{display:inline;font-size:10px;line-height:16px}
 .trip-time>.prediction-label{min-height:16px;line-height:16px;font-size:10px}
@@ -103,8 +103,10 @@ button,input{font-family:inherit}button:focus-visible{outline:3px solid #285cd0;
 .departure-subline,.departure-subline .scheduled-time,.departure-subline .delay-minutes{font-size:11.5px;line-height:18px;min-height:18px}
 .trip-time>.prediction-label{min-height:18px;line-height:18px}
 .overview-number .number-glyph{display:inline-block;white-space:nowrap;line-height:1}
-.overview-number--double .number-glyph{transform:scaleX(.84)}
+.overview-number--double .number-glyph{transform:scaleX(.8)}
 @media(max-width:1050px){.trip,.table-labels{grid-template-columns:80px 46px minmax(0,1fr)}}
 @media(max-width:760px){.app-header{padding:10px 16px;gap:12px}.wordmark{font-size:29px}.clock-time{font-size:34px}.trip,.table-labels{grid-template-columns:80px 44px minmax(0,1fr)}}
 
 .language-picker{display:inline-flex;align-items:center;gap:7px;margin-left:auto;color:#52657b}.language-icon{width:20px;height:20px;flex:none;stroke-width:1.5}.language-picker #language{margin-left:0}@media(max-width:480px){.language-picker{gap:5px}.language-icon{width:18px;height:18px}}
+
+.service-alerts{border:1px solid #e4cf9d;border-radius:5px;background:#fff8e8;padding:6px 10px;font-size:12px;line-height:1.5;overflow-wrap:anywhere}.service-alerts p{margin:4px 0}.service-label{font-size:11px;color:#785207}

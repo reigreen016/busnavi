@@ -26,7 +26,7 @@ export function feedsForDay(feeds, date) {
   .map(([group, {index}]) => [group, index]));
 }
 
-export function selectTrips(data, venue, date, seconds, transform = t => t) {
+export function selectTrips(data, venue, date, seconds, transform = t => t, additions = []) {
  const previous = new Date(date + 'T00:00:00Z');
  previous.setUTCDate(previous.getUTCDate() - 1);
  // Include departures after midnight from the previous service day.
@@ -38,7 +38,7 @@ export function selectTrips(data, venue, date, seconds, transform = t => t) {
     departure: t.departure + offset,
     destinations: Object.fromEntries(Object.entries(t.destinations).map(([stop, time]) => [stop, time + offset]))
    }));
- }).map(transform).filter(Boolean)
+ }).map(transform).filter(Boolean).concat(additions)
   .filter(t => String(t.platform ?? '').trim() && (t.origin === undefined || t.origin === '広島駅') &&
     t.departure >= seconds && t.departure < 86400 && venue.stops.some(stop => stop in t.destinations))
   .map(t => ({...t, arrival: Object.entries(t.destinations).filter(([stop]) => venue.stops.includes(stop))

@@ -66,20 +66,45 @@ function event(bytes) {
     uncertainty: number(message, 3),
   };
 }
+function decodeAlert(id, alert) {
+  const list = (message, field, convert) => (message.get(field) || []).map(raw => convert(fields(raw)));
+  const ranges = field => list(alert, field, range => ({ start: number(range, 1), end: number(range, 2) }));
+  const translation = field => list(nested(alert, field), 1, value => ({
+    text: string(value, 1), lang: string(value, 2),
+  }));
+  return {
+    id, effect: number(alert, 7),
+    periods: ranges(2).length ? ranges(2) : ranges(1),
+    impacts: ranges(3).length ? ranges(3) : ranges(1),
+    header: translation(10), description: translation(11), url: translation(8),
+    selectors: list(alert, 5, selector => {
+      const trip = nested(selector, 4);
+      return {
+        agencyId: string(selector, 1), routeId: string(selector, 2), routeType: number(selector, 3),
+        tripId: string(trip, 1), tripRouteId: string(trip, 5), startDate: string(trip, 3),
+        startTime: string(trip, 2), stopId: string(selector, 5),
+        direction: number(selector, 6) ?? number(trip, 6),
+      };
+    }),
+  };
+}
 export function decodeFeed(bytes) {
   const message = fields(bytes);
   const header = nested(message, 1);
   if (!string(header, 1)) throw new Error('GTFS-RT header missing');
   // Incremental feeds require retained state; do not silently treat them as snapshots.
   if ((number(header, 2) ?? 0) !== 0) throw new Error('Differential feed is not supported');
-  const trips = [];
+  const trips = [], alerts = [];
   for (const raw of message.get(2) || []) {
     const entity = fields(raw);
-    if (number(entity, 2) === 1 || !entity.has(3)) continue;
+    if (number(entity, 2) === 1) continue;
+    if (entity.has(5)) alerts.push(decodeAlert(string(entity, 1), nested(entity, 5)));
+    if (!entity.has(3)) continue;
     const update = nested(entity, 3);
     const descriptor = nested(update, 1);
     const id = string(descriptor, 1);
     if (!id) continue;
+    const properties = nested(update, 6);
     trips.push({
       tripId: id,
       startTime: string(descriptor, 2),
@@ -87,12 +112,20 @@ export function decodeFeed(bytes) {
       routeId: string(descriptor, 5),
       relationship: number(descriptor, 4) ?? 0,
       timestamp: number(update, 4),
+      newTripId: string(properties, 1),
+      newStartDate: string(properties, 2),
+      headsign: string(properties, 5),
       delay: typeof first(update, 5) === 'bigint' ? Number(BigInt.asIntN(32, first(update, 5))) : null,
       stops: (update.get(2) || []).map(rawStop => {
         const stop = fields(rawStop);
+        const properties = nested(stop, 6);
         return {
           sequence: number(stop, 1),
           stopId: string(stop, 4),
+          assignedStopId: string(properties, 1),
+          headsign: string(properties, 2),
+          pickup: number(properties, 3),
+          dropOff: number(properties, 4),
           relationship: number(stop, 5) ?? 0,
           arrival: event(first(stop, 2)),
           departure: event(first(stop, 3)),
@@ -100,30 +133,39 @@ export function decodeFeed(bytes) {
       }),
     });
   }
-  return { timestamp: number(header, 3), trips };
+  return { timestamp: number(header, 3), trips, alerts };
 }
 const json = (value, status = 200) => new Response(JSON.stringify(value), {
   status,
   headers: { 'Content-Type': 'application/json; charset=utf-8' },
 });
+async function fetchSnapshot(feed, file) {
+  const response = await fetch(`https://ajt-mobusta-gtfs.mcapps.jp/realtime/${feed.number}/${file}.bin`, {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(10000),
+    headers: { Accept: 'application/octet-stream' },
+  });
+  if (!response.ok) throw new Error(`Upstream HTTP ${response.status}`);
+  if (Number(response.headers.get('Content-Length')) > MAX_BYTES) throw new Error('Feed too large');
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.length > MAX_BYTES) throw new Error('Feed too large');
+  return decodeFeed(bytes);
+}
 async function fetchFeed(feed) {
   const fetchedAt = Math.floor(Date.now() / 1000);
-  try {
-    const response = await fetch(`https://ajt-mobusta-gtfs.mcapps.jp/realtime/${feed.number}/trip_updates.bin`, {
-      // .bin responses can otherwise be cached by Cloudflare beyond our collector TTL.
-      cache: 'no-store',
-      signal: AbortSignal.timeout(10000),
-      headers: { Accept: 'application/octet-stream' },
-    });
-    if (!response.ok) throw new Error(`Upstream HTTP ${response.status}`);
-    if (Number(response.headers.get('Content-Length')) > MAX_BYTES) throw new Error('Feed too large');
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.length > MAX_BYTES) throw new Error('Feed too large');
-    const decoded = decodeFeed(bytes);
-    return { id: feed.id, name: feed.name, fetchedAt, ok: true, ...decoded };
-  } catch (error) {
-    return { id: feed.id, name: feed.name, fetchedAt, ok: false, timestamp: null, trips: [], error: error.message };
-  }
+  const [updates, service] = await Promise.allSettled([
+    fetchSnapshot(feed, 'trip_updates'), fetchSnapshot(feed, 'alerts'),
+  ]);
+  return {
+    id: feed.id, name: feed.name, fetchedAt,
+    ok: updates.status === 'fulfilled',
+    timestamp: updates.value?.timestamp ?? null,
+    trips: updates.value?.trips ?? [],
+    error: updates.reason?.message,
+    alertOk: service.status === 'fulfilled',
+    alertTimestamp: service.value?.timestamp ?? null,
+    alerts: service.value?.alerts ?? [],
+  };
 }
 // Persist snapshots in bounded chunks, including the cooldown before fetching.
 // The cooldown survives eviction/restart and failed fetches cannot cause a retry storm.

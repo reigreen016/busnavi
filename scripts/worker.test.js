@@ -15,19 +15,29 @@ function collector(storage=new Map()){
 }
 test('global singleton coalesces visitors and preserves snapshots and cooldown across restarts',async()=>{
  const savedFetch=fetch,savedNow=Date.now;let calls=0,clock=1793935232000;Date.now=()=>clock;
- globalThis.fetch=async (url,options)=>{calls++;assert.equal(options.cache,'no-store');assert.match(url,/^https:\/\/ajt-mobusta-gtfs.mcapps.jp\/realtime\/(8|9|10|15)\/trip_updates.bin$/);return url.includes('/15/')?new Response('',{status:503}):new Response(sample());};
+ globalThis.fetch=async (url,options)=>{calls++;assert.equal(options.cache,'no-store');assert.match(url,/^https:\/\/ajt-mobusta-gtfs.mcapps.jp\/realtime\/(8|9|10|15)\/(trip_updates|alerts)\.bin$/);return url.includes('/15/')?new Response('',{status:503}):new Response(sample());};
  try{
   let c=collector();await c.ready;const names=[];const env={REALTIME_COLLECTOR:{idFromName:n=>{names.push(n);return n;},get:()=>({fetch:()=>c.instance.fetch()})}};
   const responses=await Promise.all(Array.from({length:25},(_,i)=>worker.fetch(new Request(`https://edge-${i}.workers.dev/api/realtime?x=${i}`),env)));
-  assert.equal(calls,4);assert.equal(new Set(names).size,1);const data=await responses[0].json();assert.equal(data.version,2);assert.equal(data.feeds[3].ok,false);assert.equal(responses[0].headers.get('Access-Control-Allow-Origin'),'*');
-  c=collector(c.storage);await c.ready;clock+=29999;const cached=await worker.fetch(new Request('https://other.workers.dev/'),env);assert.equal(cached.headers.get('X-Busnavi-Cache'),'HIT');assert.deepEqual(await cached.json(),data);assert.equal(calls,4);
-  clock++;await worker.fetch(new Request('https://other.workers.dev/'),env);assert.equal(calls,8);
+  assert.equal(calls,8);assert.equal(new Set(names).size,1);const data=await responses[0].json();assert.equal(data.version,2);assert.equal(data.feeds[3].ok,false);assert.equal(data.feeds[0].alertOk,true);assert.equal(data.feeds[3].alertOk,false);assert.equal(responses[0].headers.get('Access-Control-Allow-Origin'),'*');
+  c=collector(c.storage);await c.ready;clock+=29999;const cached=await worker.fetch(new Request('https://other.workers.dev/'),env);assert.equal(cached.headers.get('X-Busnavi-Cache'),'HIT');assert.deepEqual(await cached.json(),data);assert.equal(calls,8);
+  clock++;await worker.fetch(new Request('https://other.workers.dev/'),env);assert.equal(calls,16);
   assert.equal((await worker.fetch(new Request('https://example.workers.dev/',{method:'OPTIONS'}),env)).status,204);
   assert.equal((await worker.fetch(new Request('https://example.workers.dev/unknown'),env)).status,404);
-  assert.equal((await worker.fetch(new Request('https://example.workers.dev/'))).status,503);assert.equal(calls,8);
+  assert.equal((await worker.fetch(new Request('https://example.workers.dev/'))).status,503);assert.equal(calls,16);
  }finally{globalThis.fetch=savedFetch;Date.now=savedNow;}
 });
 test('upstream failures also use cooldown; a restart during collection cannot bypass it',async()=>{
  const savedFetch=fetch,savedNow=Date.now;let calls=0;Date.now=()=>1793935232000;globalThis.fetch=async()=>{calls++;throw Error('offline');};
- try{const c=collector();await c.ready;await c.instance.fetch();await c.instance.fetch();assert.equal(calls,4);const restarted=collector(new Map([['nextFetchAt',Date.now()+30000]]));await restarted.ready;assert.equal((await restarted.instance.fetch()).status,503);assert.equal(calls,4);}finally{globalThis.fetch=savedFetch;Date.now=savedNow;}
+ try{const c=collector();await c.ready;await c.instance.fetch();await c.instance.fetch();assert.equal(calls,8);const restarted=collector(new Map([['nextFetchAt',Date.now()+30000]]));await restarted.ready;assert.equal((await restarted.instance.fetch()).status,503);assert.equal(calls,8);}finally{globalThis.fetch=savedFetch;Date.now=savedNow;}
+});
+
+test('decodes alert scope, active period, effect and Japanese text',()=>{
+ const alert=concat(bytes(1,concat(scalar(1,100),scalar(2,200))),bytes(5,concat(str(2,'route'),str(5,'stop'))),scalar(7,1),bytes(10,bytes(1,concat(str(1,'運休'),str(2,'ja')))));
+ const feed=decodeFeed(concat(bytes(1,str(1,'2.0')),bytes(2,concat(str(1,'notice'),bytes(5,alert)))));
+ assert.equal(feed.alerts[0].effect,1);
+ assert.deepEqual(feed.alerts[0].periods,[{start:100,end:200}]);
+ assert.equal(feed.alerts[0].selectors[0].routeId,'route');
+ assert.equal(feed.alerts[0].selectors[0].stopId,'stop');
+ assert.deepEqual(feed.alerts[0].header,[{text:'運休',lang:'ja'}]);
 });

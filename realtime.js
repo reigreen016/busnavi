@@ -1,3 +1,4 @@
+import {REPLACEMENT, stopUpdate} from './service-updates.mjs';
 // Prefer fresh destination arrivals; otherwise carry forward the station arrival delay.
 export const REFRESH_MS = 30000;
 export const FRESH_SECONDS = 90;
@@ -14,13 +15,16 @@ export function applyRealtime(trip, data, snapshot, date, nowSeconds) {
   if (candidates.length !== 1) return trip;
   const update = candidates[0];
   if (update.timestamp != null && !fresh(update.timestamp, nowSeconds)) return trip;
-  if ([3, 7].includes(update.relationship)) return null; // CANCELED / DELETED
+  if ([3, 7, REPLACEMENT].includes(update.relationship)) return null;
   if (update.relationship !== 0) return trip;
-  const match = (stopId, sequence) => update.stops.find(s =>
-    (s.sequence != null || s.stopId) &&
-    (s.sequence == null || s.sequence === sequence) && (!s.stopId || s.stopId === stopId));
+
+  const match = (stopId, sequence) => stopUpdate(update, stopId, sequence);
   const origin = match(trip.stopId, trip.originSequence);
-  if (origin?.relationship === 1) return null; // No pickup here.
+  if (origin?.relationship === 1 || (origin?.pickup ?? 0) !== 0) return null;
+  const assigned = data.feeds[trip.feed].serviceStops?.[origin?.assignedStopId];
+  if (origin?.assignedStopId && (assigned?.[0] !== '広島駅' || !assigned[1])) return null;
+  const boarding = assigned ? {platform: assigned[1], stopId: origin.assignedStopId} : {};
+  const evidence = {...trip.evidence};
   const midnight = new Date(date + 'T00:00:00+09:00').getTime() / 1000;
   const predicted = (event, scheduled) => {
     if (Number.isFinite(event?.time)) return event.time - midnight;
@@ -34,15 +38,20 @@ export function applyRealtime(trip, data, snapshot, date, nowSeconds) {
     : Number.isFinite(stationArrival?.delay) ? stationArrival.delay : null;
   const destinations = {}, arrivalPredictions = {}, arrivalSources = {};
   for (const [name, scheduled] of Object.entries(trip.destinations)) {
-    const evidence = trip.evidence[name];
-    const stop = match(evidence.stopId, evidence.sequence);
-    if (stop?.relationship === 1) continue;
+    const original = trip.evidence[name];
+    const stop = match(original.stopId, original.sequence);
+    if (stop?.relationship === 1 || (stop?.dropOff ?? 0) !== 0) continue;
+    if (stop?.assignedStopId) {
+      if (data.feeds[trip.feed].serviceStops?.[stop.assignedStopId]?.[0] !== name) continue;
+      const scheduledStop = evidence[name];
+      evidence[name] = {...scheduledStop, stopId: stop.assignedStopId};
+    }
     const arrival = stop?.relationship === 0 ? predicted(stop.arrival, scheduled) : null;
     destinations[name] = arrival ?? (stationDelay != null ? scheduled + stationDelay : scheduled);
     arrivalPredictions[name] = arrival != null || stationDelay != null;
     arrivalSources[name] = arrival != null ? 'realtime' : stationDelay != null ? 'station-delay' : 'scheduled';
   }
-  return { ...trip, destinations, arrivalPredictions, arrivalSources, departure: departure ?? trip.departure,
+  return { ...trip, ...boarding, evidence, destinations, arrivalPredictions, arrivalSources, departure: departure ?? trip.departure,
     scheduledDeparture: trip.departure, predictedDeparture: departure != null };
 }
 
