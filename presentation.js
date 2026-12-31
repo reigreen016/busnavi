@@ -1,3 +1,4 @@
+import {extraLabel, REPLACEMENT} from './service-updates.mjs?v=3';
 import {strings, arrivalTime} from './i18n.js?v=17';
 const changeText = {
   ja: {
@@ -33,6 +34,7 @@ export const time = seconds => `${String(Math.floor(seconds / 3600) % 24).padSta
 export function departureMarkup(trip, lang) {
   const text = strings[lang];
   const original = trip.change?.oldDeparture ?? trip.scheduledDeparture;
+  const extra = trip.extra ? `<small class="prediction-label extra-trip-label${trip.extra === REPLACEMENT ? ' service-change-text' : ''}">${extraLabel(trip.extra, lang)}</small>` : '';
   const priorTime = value => `<s class="scheduled-time" aria-label="${text.scheduledShort}">${time(value)}</s>`;
   if (trip.unavailable) return `<span class="service-change-text service-change-status">${serviceLabel(trip.unavailable, lang)}</span>${priorTime(trip.departure)}`;
 
@@ -47,10 +49,10 @@ export function departureMarkup(trip, lang) {
     const offset = delay > 0 ? '+' + Math.ceil(delay / 60) : '−' + Math.ceil(-delay / 60);
     const subline = replacementTime ? '' :
       `<span class="delay-minutes">${offset} ${text.min}</span>`;
-    return `<span class="effective-time effective-time--delayed">${time(trip.departure)}</span><small class="departure-subline">${priorTime(original)}${subline}</small>`;
+    return `<span class="effective-time effective-time--delayed">${time(trip.departure)}</span><small class="departure-subline">${priorTime(original)}${subline}</small>${extra}`;
   }
-  if (description) return `<span class="effective-time">${time(trip.departure)}</span><small class="prediction-label service-change-text">${description}</small>`;
-  if (trip.extra) return `<span class="effective-time">${time(trip.departure)}</span>`;
+  if (description) return `<span class="effective-time">${time(trip.departure)}</span><small class="prediction-label service-change-text">${description}</small>${extra}`;
+  if (extra) return `<span class="effective-time">${time(trip.departure)}</span>${extra}`;
   const onTime = trip.predictedDeparture && trip.departure === trip.scheduledDeparture;
   return `<span class="effective-time">${time(trip.departure)}</span><small class="prediction-label${onTime ? ' prediction-label--ontime' : ''}">${onTime ? text.onTime : trip.predictedDeparture ? text.predicted : text.scheduledShort}</small>`;
 }

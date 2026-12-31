@@ -82,11 +82,11 @@ const alertText = (values, lang) => {
     values.find(value => !value.lang) || values[0])?.text || '';
 };
 const labels = {
-  ja: ['運行情報', '詳細', '臨時', '代替'],
-  en: ['Service notices', 'Details', 'Extra', 'Replacement'],
-  ko: ['운행 정보', '상세', '임시', '대체'],
-  'zh-cn': ['运营信息', '详情', '临时', '替代'],
-  'zh-tw': ['營運資訊', '詳情', '臨時', '替代'],
+  ja: ['運行情報', '詳細', '臨時便', '代替便'],
+  en: ['Service notices', 'Details', 'Extra bus', 'Replacement bus'],
+  ko: ['운행 정보', '상세', '임시편', '대체편'],
+  'zh-cn': ['运营信息', '详情', '临时班次', '替代班次'],
+  'zh-tw': ['營運資訊', '詳情', '臨時班次', '替代班次'],
 };
 
 export function extraLabel(relationship, lang) {

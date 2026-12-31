@@ -109,7 +109,7 @@ button,input{font-family:inherit}button:focus-visible{outline:3px solid #285cd0;
 
 .language-picker{display:inline-flex;align-items:center;gap:7px;margin-left:auto;color:#52657b}.language-icon{width:20px;height:20px;flex:none;stroke-width:1.5}.language-picker #language{margin-left:0}@media(max-width:480px){.language-picker{gap:5px}.language-icon{width:18px;height:18px}}
 
-.service-alerts{border:1px solid #e4cf9d;border-radius:5px;background:#fff8e8;padding:6px 10px;font-size:12px;line-height:1.5;overflow-wrap:anywhere}.service-alerts p{margin:4px 0}.service-label{font-size:11px;color:#785207}
+.service-alerts{border:1px solid #e4cf9d;border-radius:5px;background:#fff8e8;padding:6px 10px;font-size:12px;line-height:1.5;overflow-wrap:anywhere}.service-alerts p{margin:4px 0}
 
 .trip--unavailable{background:#f8f9fb}
 .trip .service-change-text{color:#af2635}
@@ -117,3 +117,4 @@ button,input{font-family:inherit}button:focus-visible{outline:3px solid #285cd0;
 .trip .service-change-status{display:block;font-size:14px;line-height:1.35;margin-bottom:3px;overflow-wrap:anywhere}
 .trip-platform{align-content:center;row-gap:2px}
 .platform-previous{font-size:12px;font-weight:500}
+.trip .extra-trip-label:not(.service-change-text){color:#785207;font-weight:600}

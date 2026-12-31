@@ -1,10 +1,10 @@
-import {extraLabel, renderNotices, REPLACEMENT} from './service-updates.mjs?v=2';
+import {renderNotices} from './service-updates.mjs?v=3';
 import {legacyService} from './legacy-service.mjs?v=2';
 import {strings,translate,arrivalTime} from './i18n.js?v=17';
 import {selectTrips,feedsForDay} from './schedule.js?v=19';
 import {upcomingGuidance} from './guidance.js?v=15';
 import {fitPlatformStrips} from './platforms.js?v=15';
-import {arrivalsMarkup, departureMarkup, destinationLabel, escapeText as escape, platformMarkup, serviceLabel} from './presentation.js?v=19';
+import {arrivalsMarkup, departureMarkup, destinationLabel, escapeText as escape, platformMarkup, serviceLabel} from './presentation.js?v=20';
 import {applyRealtime,createRealtimePoller,fresh} from './realtime.js?v=19';
 const REALTIME_ENDPOINT='https://busnavi-realtime.rnp9cf8k76.workers.dev/api/realtime';
 let snapshot=null,poller;
@@ -43,7 +43,7 @@ function render(){
   const oldHeadsign=t.change?.oldHeadsign;
   const shownRoute=oldRoute&&oldRoute!==t.route?`<s class="service-previous">${escape(translated(oldRoute,feed))}</s> <span class="service-change-text">${route}</span>`:route;
   const shownHeadsign=oldHeadsign&&oldHeadsign!==t.headsign?`<s class="service-previous">${escape(destinationLabel(translated(oldHeadsign,feed),lang))}</s> <span class="service-change-text">${headsign||escape(serviceLabel('headsignUnknown',lang))}</span>`:headsign;
-  return `<li class="trip${guidance.selected.has(t)?' trip--soon':''}${t.unavailable?' trip--unavailable':''}" style="--glow-offset:-${glowOffset}ms"><div class="trip-time">${departureMarkup(t,lang)}</div><div class="trip-platform">${platformMarkup(t)}</div><div class="trip-body"><div class="trip-route">${t.extra?`<small class="service-label${t.extra===REPLACEMENT?' service-change-text':''}">${escape(extraLabel(t.extra,lang))}</small> `:''}${shownRoute} <span class="trip-headsign-inline">${shownHeadsign}</span></div><div class="trip-meta">${arrivalsMarkup(t,stops,lang,stop=>translated(stop,feed))}</div><small class="trip-agency">${escape(translated(t.agency,feed))}</small></div></li>`;
+  return `<li class="trip${guidance.selected.has(t)?' trip--soon':''}${t.unavailable?' trip--unavailable':''}" style="--glow-offset:-${glowOffset}ms"><div class="trip-time">${departureMarkup(t,lang)}</div><div class="trip-platform">${platformMarkup(t)}</div><div class="trip-body"><div class="trip-route">${shownRoute} <span class="trip-headsign-inline">${shownHeadsign}</span></div><div class="trip-meta">${arrivalsMarkup(t,stops,lang,stop=>translated(stop,feed))}</div><small class="trip-agency">${escape(translated(t.agency,feed))}</small></div></li>`;
  }).join('');
 
  const operators=new Set(data.feeds.map(f=>f.file.replace('current_data-','').replace('.zip','')));

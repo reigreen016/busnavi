@@ -111,11 +111,17 @@ test('new and replacement trips need usable stop times and honor the four-stop l
  const stops = [stop('station', 10, 36120), stop('kami', 30, 36400)];
  const extra = {...update, routeId: 'route', tripId: 'extra', relationship: 8, stops};
  assert.deepEqual(serviceSearch([extra]).trips.map(trip => trip.id), ['t', 'extra']);
+ const [added] = serviceSearch([extra]).trips.filter(trip => trip.id === 'extra');
+ assert.match(departureMarkup(added, 'ja'), /10:02<\/span><small[^>]*>臨時便<\/small>/);
+ for (const relationship of [1, 6]) {
+  assert.match(departureMarkup({...added, extra: relationship}, 'ja'), /臨時便/);
+ }
  const replacement = {...extra, tripId: 't', relationship: 5};
  const replaced = serviceSearch([replacement]);
  assert.deepEqual(replaced.trips.map(trip => [trip.id, trip.extra]), [['t', 5]]);
  assert.equal(replaced.trips[0].change.oldDeparture, 36060);
  assert.equal(replaced.service.changes.length, 0);
+ assert.match(departureMarkup(replaced.trips[0], 'ja'), /class="prediction-label extra-trip-label service-change-text">代替便/);
  assert.match(departureMarkup(replaced.trips[0], 'ja'), /10:02<\/span>.*<s[^>]*>10:01<\/s>/);
  const long = [stops[0], ...[11, 12, 13, 14].map(i => stop('intermediate', i, 36200)), stops[1]];
  assert.deepEqual(serviceSearch([{...extra, stops: long}]).trips.map(trip => trip.id), ['t']);
